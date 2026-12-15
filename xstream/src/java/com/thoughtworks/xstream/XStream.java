@@ -141,6 +141,7 @@ import com.thoughtworks.xstream.mapper.OuterClassMapper;
 import com.thoughtworks.xstream.mapper.PackageAliasingMapper;
 import com.thoughtworks.xstream.mapper.SystemAttributeAliasingMapper;
 import com.thoughtworks.xstream.mapper.XStream11XmlFriendlyMapper;
+import com.thoughtworks.xstream.security.InputManipulationException;
 
 
 /**
@@ -1054,8 +1055,12 @@ public class XStream {
      */
     public Object unmarshal(HierarchicalStreamReader reader, Object root, DataHolder dataHolder) {
         try {
-            return marshallingStrategy.unmarshal(
-                root, reader, dataHolder, converterLookup, mapper);
+            try {
+                return marshallingStrategy.unmarshal(
+                    root, reader, dataHolder, converterLookup, mapper);
+            } catch (final StackOverflowError e) {
+                throw new InputManipulationException("Possible Dneial of Service attack by Stack Overflow");
+            }
 
         } catch (ConversionException e) {
             Package pkg = getClass().getPackage();
