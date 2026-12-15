@@ -1,6 +1,6 @@
 /*
  * Copyright (C) 2004, 2005 Joe Walnes.
- * Copyright (C) 2006, 2007, 2008, 2011 XStream Committers.
+ * Copyright (C) 2006, 2007, 2008, 2011, 2015 XStream Committers.
  * All rights reserved.
  *
  * The software in this package is published under the terms of the BSD
@@ -234,7 +234,32 @@ public abstract class AbstractXMLReaderTest extends TestCase {
         HierarchicalStreamReader xmlReader = createReader("<string attr='  A\r\t\nB  C&#x9;&#xa;&#xd;  '/>");
         assertEquals("  A   B  C\t\n\r  ", xmlReader.getAttribute("attr"));
     }
-    
+
+    public void testIsXXEVulnerableWithExternalGeneralEntity() throws Exception {
+        HierarchicalStreamReader xmlReader = createReader(""
+                + "<?xml version=\"1.0\"?>\n"
+                +"<!DOCTYPE root [\n"
+                +"<!ELEMENT string (#PCDATA)>\n"
+                +"<!ENTITY content SYSTEM \"file:src/test/$Package.java\">\n"
+//                +"<!ENTITY content SYSTEM \"file:pom.xml\">\n"
+//                +"<!ENTITY content SYSTEM \"file:/etc/passwd\">\n"
+                +"]><string>&content;</string>");
+        assertEquals("", xmlReader.getValue());
+    }
+
+    public void testIsXXEVulnerableWithExternalParameterEntity() throws Exception {
+        HierarchicalStreamReader xmlReader = createReader(""
+            + "<?xml version=\"1.0\"?>\n"
+                +"<!DOCTYPE root [\n"
+                +"<!ELEMENT string (#PCDATA)>\n"
+                +"<!ENTITY % content SYSTEM \"file:src/test/$Package.java\">\n"
+//                +"<!ENTITY % content SYSTEM \"file:pom.xml\">\n"
+//                +"<!ENTITY % content SYSTEM \"file:/etc/passwd\">\n"
+                +"%content;\n"
+                +"]><string>test</string>");
+        assertEquals("test", xmlReader.getValue());
+    }
+
     // TODO: See XSTR-473
     public void todoTestCanReadNullValueInString() throws Exception {
         HierarchicalStreamReader xmlReader = createReader("<string>&#x0;</string>");
