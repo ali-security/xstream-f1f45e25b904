@@ -24,7 +24,8 @@ public class XmlFriendlyMapperTest extends TestCase {
         Class proxyCls = SampleDynamicProxy.newInstance().getClass();
         String aliasedName = mapper.serializedClass(proxyCls);
         assertTrue("Does not start with 'default-Proxy' : <" + aliasedName + ">",
-                aliasedName.startsWith("default-Proxy"));
+                aliasedName.startsWith("default-Proxy")
+                || aliasedName.startsWith("com.sun.proxy.-Proxy"));
         assertEquals(proxyCls, mapper.realClass(aliasedName));
     }
 

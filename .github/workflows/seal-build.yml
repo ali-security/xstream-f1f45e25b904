@@ -1,0 +1,108 @@
+# Seal build for XStream 1.4.2. Upstream (Codehaus SVN era) ships no CI config;
+# BUILD.txt documents `mvn clean install`. The release jars were built with
+# Build-Jdk 1.6.0_29 at source/target 1.5, so javac and the test JVM are JDK 6
+# (Sun/Oracle JDK 6u45), while Maven itself runs on JDK 8 (Maven 3.3.9 needs Java 7+, and
+# JDK 6 cannot negotiate TLS 1.2 with Maven Central).
+name: seal-build
+
+on:
+  workflow_dispatch:
+    inputs:
+      test-filter:
+        description: "Surefire -Dtest selector; empty runs the full suite"
+        required: false
+        default: ""
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 8 (Maven runtime)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "8"
+          cache: maven
+
+      - name: Cache JDK 6 and Maven 3.3.9
+        id: tools-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/tools/jdk6
+            ~/tools/maven
+          key: ${{ runner.os }}-${{ runner.arch }}-oraclejdk6u45-maven3.3.9
+
+      - name: Install JDK 6 (compiler + test JVM) and Maven 3.3.9
+        if: steps.tools-cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/tools/maven
+          # Sun/Oracle JDK 6u45: XStream 1.4.2's JVM.java enables its enhanced
+          # (Sun14) reflection provider only on recognised vendors (Sun, Oracle,
+          # IBM, ...); Azul Zulu 6 is not recognised and 46 tests fail there.
+          cd ~/tools
+          curl -fsSL -o jdk6.bin https://repo.huaweicloud.com/java/jdk/6u45-b06/jdk-6u45-linux-x64.bin
+          echo "6b493aeab16c940cae9e3d07ad2a5c5684fb49cf06c5d44c400c7993db0d12e8  jdk6.bin" | sha256sum -c -
+          chmod +x jdk6.bin
+          echo | ./jdk6.bin > /dev/null
+          rm -rf jdk6 && mv jdk1.6.0_45 jdk6 && rm jdk6.bin
+          curl -fsSL https://archive.apache.org/dist/maven/maven-3/3.3.9/binaries/apache-maven-3.3.9-bin.tar.gz \
+            | tar xz --strip-components=1 -C ~/tools/maven
+
+      - name: Configure Maven mirror (Codehaus repositories are gone)
+        run: |
+          mkdir -p ~/.m2
+          cat > ~/.m2/settings.xml <<'EOF'
+          <settings>
+            <mirrors>
+              <mirror>
+                <id>central-mirror</id>
+                <mirrorOf>*</mirrorOf>
+                <url>https://repo1.maven.org/maven2</url>
+              </mirror>
+            </mirrors>
+          </settings>
+          EOF
+          ~/tools/jdk6/bin/java -version
+
+      - name: Build and test
+        run: |
+          JDK6="$HOME/tools/jdk6"
+          MVN="$HOME/tools/maven/bin/mvn -B -V -e"
+          COMMON="-pl !xstream-distribution -Dmaven.javadoc.skip=true \
+            -Dmaven.compiler.fork=true -Dmaven.compiler.executable=$JDK6/bin/javac \
+            -Djvm=$JDK6/bin/java"
+          if [ -n "${{ inputs.test-filter }}" ]; then
+            $MVN clean package $COMMON -Dtest='${{ inputs.test-filter }}' -DfailIfNoTests=false
+          else
+            $MVN clean package $COMMON
+          fi
+
+      - name: Test summary
+        if: always()
+        run: |
+          for d in */target/surefire-reports; do
+            [ -d "$d" ] || continue
+            awk -v mod="${d%%/*}" '
+              /<testsuite / {
+                match($0, /tests="[0-9]+"/);    t += substr($0, RSTART+7, RLENGTH-8)
+                match($0, /failures="[0-9]+"/); f += substr($0, RSTART+10, RLENGTH-11)
+                match($0, /errors="[0-9]+"/);   e += substr($0, RSTART+8, RLENGTH-9)
+                if (match($0, /skipped="[0-9]+"/)) s += substr($0, RSTART+9, RLENGTH-10)
+              }
+              END { printf "SUMMARY %s: Tests run: %d, Failures: %d, Errors: %d, Skipped: %d\n", mod, t, f, e, s }
+            ' "$d"/TEST-*.xml
+          done
+
+      - name: Upload release jars
+        uses: actions/upload-artifact@v4
+        with:
+          name: xstream-jars
+          if-no-files-found: error
+          path: |
+            xstream/target/xstream-*.jar
+            !xstream/target/xstream-*-sources.jar
+            !xstream/target/xstream-*-javadoc.jar
