@@ -11,15 +11,32 @@
  */
 package com.thoughtworks.xstream.converters.reflection;
 
+import com.thoughtworks.xstream.core.JVM;
 import com.thoughtworks.xstream.mapper.Mapper;
 
 public class ReflectionConverter extends AbstractReflectionConverter {
+
+    // Might be missing in Android
+    private final static Class eventHandlerType = new JVM().loadClass("java.beans.EventHandler");
+    private Class type;
 
     public ReflectionConverter(Mapper mapper, ReflectionProvider reflectionProvider) {
         super(mapper, reflectionProvider);
     }
 
+    /**
+     * Construct a ReflectionConverter for an explicit type.
+     * 
+     * @param mapper the mapper in use
+     * @param reflectionProvider the reflection provider in use
+     * @param type the explicit type to handle
+     */
+    public ReflectionConverter(Mapper mapper, ReflectionProvider reflectionProvider, Class type) {
+        this(mapper, reflectionProvider);
+        this.type = type;
+    }
+
     public boolean canConvert(Class type) {
-        return true;
+        return (this.type != null && this.type == type) || (this.type == null && type != eventHandlerType);
     }
 }
